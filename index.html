@@ -225,8 +225,8 @@ au début de chaque page.</pre>
       <div class="step-head"><span class="step-num">2</span><div><h2>Votre rôle</h2><p class="muted small">Ce personnage n'est pas lu : c'est vous qui le jouez.</p></div></div>
       <div class="chips" id="roles" role="radiogroup" aria-label="Votre personnage"></div>
       <div class="row">
-        <label class="field" for="start-act" id="start-act-field" hidden>Commencer à l'acte<select id="start-act"></select></label>
         <label class="field" for="start-page">Commencer à la page<select id="start-page"></select></label>
+        <label class="field" for="start-scene" id="start-scene-field" hidden>Commencer à la scène<select id="start-scene"></select></label>
         <label class="field" for="end-page">S'arrêter après la page<select id="end-page"></select></label>
         <span class="muted small" id="range-info"></span>
       </div>
@@ -1365,25 +1365,25 @@ function renderPages() {
   const sp = P.startPage && play.pages.indexOf(P.startPage);
   $('#start-page').value = sp > 0 ? String(sp) : '0';
   $('#end-page').value = 'end';
-  renderActs();
+  renderScenes();
   updateRangeInfo();
 }
-// Acts (and prologue, epilogue, tableaux) are the play's headings other than scenes.
-const RE_ACT = /^(?:ACTE|Acte|TABLEAU|Tableau|PROLOGUE|Prologue|[ÉE]PILOGUE|[ÉE]pilogue|ENTRACTE|Entracte)\b/;
-function playActs() { return play.items.filter(it => it.type === 'heading' && RE_ACT.test(it.text)); }
-function renderActs() {
-  const acts = playActs();
-  $('#start-act-field').hidden = !acts.length;
-  $('#start-act').innerHTML = `<option value="">Au choix de la page</option>` +
-    acts.map(a => `<option value="${a.idx}">${esc(a.text)} · page ${esc(play.pages[a.pi])}</option>`).join('');
-  const saved = P.startAct && acts.find(a => a.text === P.startAct && play.pages[a.pi] === P.startPage);
-  $('#start-act').value = saved ? String(saved.idx) : '';
+// Starting points: every heading that begins with "ACTE ", such as "ACTE I Scène 1".
+const RE_SCENE = /^ACTE\s/i;
+function playScenes() { return play.items.filter(it => it.type === 'heading' && RE_SCENE.test(it.text)); }
+function renderScenes() {
+  const scenes = playScenes();
+  $('#start-scene-field').hidden = !scenes.length;
+  $('#start-scene').innerHTML = `<option value="">Au choix de la page</option>` +
+    scenes.map(a => `<option value="${a.idx}">${esc(a.text)} · page ${esc(play.pages[a.pi])}</option>`).join('');
+  const saved = P.startScene && scenes.find(a => a.text === P.startScene && play.pages[a.pi] === P.startPage);
+  $('#start-scene').value = saved ? String(saved.idx) : '';
 }
 function getRange() {
   const sp = parseInt($('#start-page').value, 10) || 0;
   const evv = $('#end-page').value;
   const ep = evv === 'end' ? Infinity : parseInt(evv, 10);
-  const act = $('#start-act').value;
+  const act = $('#start-scene').value;
   let start = act !== '' ? parseInt(act, 10) : play.items.findIndex(it => it.pi >= sp); if (start < 0) start = play.items.length;
   let end = play.items.length;
   if (ep !== Infinity) { const k = play.items.findIndex(it => it.pi > ep); if (k >= 0) end = k; }
@@ -1534,8 +1534,8 @@ async function startSession(fromIdx, toIdx) {
   const start = fromIdx !== undefined ? Math.max(range.start, Math.min(fromIdx, range.end)) : range.start;
   const end = toIdx !== undefined ? Math.max(start, Math.min(toIdx, range.end)) : range.end;
   P.startPage = play.pages[parseInt($('#start-page').value, 10) || 0];
-  const act = $('#start-act').value;
-  P.startAct = act !== '' ? play.items[parseInt(act, 10)].text : null;
+  const act = $('#start-scene').value;
+  P.startScene = act !== '' ? play.items[parseInt(act, 10)].text : null;
   saveStore();
   session = { start, end, index: start, paused: false, entries: new Map(), startedAt: Date.now(), maxIdx: start };
   renderScript();
@@ -1900,8 +1900,8 @@ $('#file-input').addEventListener('change', async (e) => {
   input.disabled = false; parseBtn.disabled = false;
   e.target.value = '';
 });
-$('#start-act').addEventListener('change', () => {
-  const act = $('#start-act').value;
+$('#start-scene').addEventListener('change', () => {
+  const act = $('#start-scene').value;
   if (act !== '') {
     const pi = play.items[parseInt(act, 10)].pi;
     $('#start-page').value = String(pi);
@@ -1909,7 +1909,7 @@ $('#start-act').addEventListener('change', () => {
   }
   updateRangeInfo();
 });
-$('#start-page').addEventListener('change', () => { $('#start-act').value = ''; const ep = $('#end-page'); if (ep.value !== 'end' && +ep.value < +$('#start-page').value) ep.value = 'end'; updateRangeInfo(); });
+$('#start-page').addEventListener('change', () => { $('#start-scene').value = ''; const ep = $('#end-page'); if (ep.value !== 'end' && +ep.value < +$('#start-page').value) ep.value = 'end'; updateRangeInfo(); });
 $('#end-page').addEventListener('change', updateRangeInfo);
 $('#btn-start').addEventListener('click', () => startSession());
 $('#btn-next').addEventListener('click', next);
