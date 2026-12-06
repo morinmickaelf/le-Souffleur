@@ -233,8 +233,9 @@ au début de chaque page.</pre>
     </section>
 
     <section class="step">
-      <div class="step-head"><span class="step-num">3</span><div><h2>Les voix et les réglages</h2><p class="muted small">Une voix et une hauteur par personnage. Les voix « Natural » d'Edge sont les plus naturelles.</p></div></div>
+      <div class="step-head"><span class="step-num">3</span><div><h2>Les voix et les réglages</h2><p class="muted small">Une voix, une hauteur et un débit par personnage. Les voix « Natural » d'Edge sont les plus naturelles.</p></div></div>
       <div class="voices-box"><table class="voices" id="voices"></table></div>
+      <p class="muted small" id="voices-tip" hidden></p>
       <div class="grid2">
         <div class="steps" style="gap:10px">
           <label class="field" for="rate">Débit des voix : <span id="rate-v"></span><input type="range" id="rate" min="0.7" max="1.4" step="0.05"></label>
@@ -259,6 +260,7 @@ au début de chaque page.</pre>
           <label class="check" for="opt-local"><input type="checkbox" id="opt-local"> Reconnaissance vocale sur l'ordinateur (plus rapide ; le français se télécharge à la première utilisation)</label>
           <label class="check" for="opt-nomic"><input type="checkbox" id="opt-nomic"> S'entraîner sans micro : je dis ma réplique puis j'appuie sur Espace (non évalué)</label>
           <label class="check" for="opt-record"><input type="checkbox" id="opt-record"> Enregistrer ma voix pour la réécouter dans le bilan</label>
+          <label class="check" for="opt-speaker" id="opt-speaker-box" hidden><input type="checkbox" id="opt-speaker"> Haut-parleur : les autres personnages parlent fort, sur le haut-parleur du téléphone (décoché : son discret, comme pendant un appel)</label>
           <label class="check" for="opt-sounds"><input type="checkbox" id="opt-sounds"> Bruitages des didascalies (téléphone qui sonne, qu'on décroche, numéro composé, qu'on raccroche, radio, chansons, télévision, télécommande, sonnette, on frappe, porte, fenêtre)</label>
           <div class="row" style="gap:6px;flex-wrap:wrap"><span class="muted small">Essayer :</span><button class="ghost" data-cue="phone">Téléphone</button><button class="ghost" data-cue="pickup">Décrocher</button><button class="ghost" data-cue="dial">Composer</button><button class="ghost" data-cue="hangup">Raccrocher</button><button class="ghost" data-cue="radio">Radio</button><button class="ghost" data-cue="station">Station</button><button class="ghost" data-cue="tv">Télévision</button><button class="ghost" data-cue="remote">Télécommande</button><button class="ghost" data-cue="song-solaar">MC Solaar</button><button class="ghost" data-cue="song-aznavour">Aznavour</button><button class="ghost" data-cue="song-sardou">Sardou</button><button class="ghost" data-cue="bell">Sonnette</button><button class="ghost" data-cue="knock">On frappe</button><button class="ghost" data-cue="door">Porte</button><button class="ghost" data-cue="window">Fenêtre</button></div>
         </div>
@@ -358,7 +360,7 @@ function saveStore() {
   }
 }
 const P = loadStore();
-P.settings = Object.assign({ rate: 1, silence: 2.5, autoEnd: true, showMine: false, autoHint: true, readStage: false, announce: false, italian: false, record: true, noMic: false, localSR: true, sounds: true }, P.settings || {});
+P.settings = Object.assign({ rate: 1, silence: 2.5, autoEnd: true, showMine: false, autoHint: true, readStage: false, announce: false, italian: false, record: true, noMic: false, localSR: true, sounds: true, speaker: true }, P.settings || {});
 P.voices = P.voices || {};
 P.history = P.history || [];
 
@@ -890,19 +892,24 @@ let VOICES = [];
 function loadVoices() {
   if (!('speechSynthesis' in window)) return;
   const vs = speechSynthesis.getVoices();
-  const score = (v) => (/^fr/i.test(v.lang) ? 0 : 10) + (/natural|online|neural/i.test(v.name) ? 0 : 1);
-  VOICES = vs.slice().sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
+  // Only French voices (France, Canada, Belgium, Switzerland…); every voice if the device has none.
+  const fr = vs.filter(v => /^fr/i.test(v.lang));
+  const score = (v) => (/^fr[-_]fr/i.test(v.lang) ? 0 : 2) + (/natural|online|neural|enhanced|premium|amélioré/i.test(v.name) ? 0 : 1);
+  VOICES = (fr.length ? fr : vs).slice().sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
   if (play) renderVoices();
 }
-function frVoices() { const f = VOICES.filter(v => /^fr/i.test(v.lang)); return f.length ? f : VOICES; }
-const PITCHES = [1, 0.85, 1.15, 0.95, 1.08, 0.75, 1.25];
+function frVoices() { return VOICES; }
+// Timbres [hauteur, débit]: phones often have one or two French voices only, so characters sharing
+// a voice are told apart by a clearly different pitch and pace.
+const TIMBRES = [[1, 1], [0.65, 0.92], [1.4, 1.08], [0.85, 1.06], [1.2, 0.9], [0.5, 0.88], [1.6, 1.12], [0.95, 0.84], [1.1, 1.16], [0.75, 1]];
 function voiceKey(name) { return (play ? play.title : '') + '|' + name; }
 function voiceCfg(name) {
   const stored = P.voices[voiceKey(name)];
   const others = play.chars.filter(c => c.name !== me).map(c => c.name);
   const k = Math.max(0, others.indexOf(name));
   const fv = frVoices();
-  const def = { uri: fv.length ? fv[k % fv.length].voiceURI : '', pitch: PITCHES[Math.floor(k / Math.max(1, fv.length)) % PITCHES.length] };
+  const tb = TIMBRES[Math.floor(k / Math.max(1, fv.length)) % TIMBRES.length];
+  const def = { uri: fv.length ? fv[k % fv.length].voiceURI : '', pitch: tb[0], rate: tb[1] };
   const cfg = Object.assign({}, def, stored || {});
   cfg.voice = VOICES.find(v => v.voiceURI === cfg.uri) || fv[0] || null;
   return cfg;
@@ -918,8 +925,20 @@ function chunkText(t) {
   if (cur) out.push(cur);
   return out.filter(s => /\S/.test(s));
 }
+// iPhone/iPad: once the microphone has been used, Safari plays sound in "call" mode, through the
+// earpiece at a very low volume. The Audio Session API (iOS 17+) puts it back on the loudspeaker
+// while the other characters speak, and back to recording when my turn starts.
+// "Haut-parleur" option (on by default): unchecked, the browser keeps its own routing (earpiece, discreet).
+function setAudioRoute(kind) {
+  if (!MOBILE || !P.settings.speaker) return;
+  try { if (navigator.audioSession && navigator.audioSession.type !== kind) navigator.audioSession.type = kind; } catch (err) { /* unsupported */ }
+}
+function resetAudioRoute() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (err) { /* unsupported */ }
+}
 const keepAlive = [];
 function speak(text, cfg, token, rateMul) {
+  setAudioRoute('playback');
   return new Promise(resolve => {
     if (!('speechSynthesis' in window) || !text.trim()) { setTimeout(resolve, 400); return; }
     const chunks = chunkText(text); let i = 0;
@@ -928,7 +947,8 @@ function speak(text, cfg, token, rateMul) {
       const str = chunks[i++];
       const u = new SpeechSynthesisUtterance(str);
       if (cfg.voice) { u.voice = cfg.voice; u.lang = cfg.voice.lang; } else u.lang = 'fr-FR';
-      u.pitch = cfg.pitch; u.rate = P.settings.rate * (rateMul || 1);
+      u.volume = 1;
+      u.pitch = cfg.pitch; u.rate = Math.min(2, P.settings.rate * (cfg.rate || 1) * (rateMul || 1));
       let done = false;
       const fin = () => { if (done) return; done = true; clearTimeout(guard); next(); };
       const guard = setTimeout(fin, 4000 + str.length * 160 / u.rate);
@@ -1403,16 +1423,18 @@ function renderVoices() {
     const cfg = voiceCfg(c.name);
     return `<tr data-name="${esc(c.name)}"><td class="who">${esc(c.name)}</td>
       <td><select id="voice-${i}" aria-label="Voix de ${esc(c.name)}">${opts}</select></td>
-      <td><input type="range" id="pitch-${i}" min="0.5" max="1.6" step="0.05" value="${cfg.pitch}" aria-label="Hauteur de ${esc(c.name)}"></td>
+      <td><input type="range" id="pitch-${i}" min="0.4" max="2" step="0.05" value="${cfg.pitch}" aria-label="Hauteur de ${esc(c.name)}"></td>
+      <td><input type="range" id="vrate-${i}" min="0.7" max="1.4" step="0.02" value="${cfg.rate}" aria-label="Débit de ${esc(c.name)}"></td>
       <td><button class="ghost" data-test="${i}">Écouter</button></td></tr>`;
   }).join('');
-  $('#voices').innerHTML = others.length ? `<thead><tr><th>Personnage</th><th>Voix</th><th>Hauteur</th><th></th></tr></thead><tbody>${rows}</tbody>` : '<tbody><tr><td class="muted">Aucun autre personnage.</td></tr></tbody>';
+  $('#voices').innerHTML = others.length ? `<thead><tr><th>Personnage</th><th>Voix</th><th>Hauteur</th><th>Débit</th><th></th></tr></thead><tbody>${rows}</tbody>` : '<tbody><tr><td class="muted">Aucun autre personnage.</td></tr></tbody>';
   others.forEach((c, i) => {
-    const sel = $('#voice-' + i), pit = $('#pitch-' + i);
+    const sel = $('#voice-' + i), pit = $('#pitch-' + i), vr = $('#vrate-' + i);
     const cfg = voiceCfg(c.name); if (cfg.voice) sel.value = cfg.voice.voiceURI;
-    const store = () => { P.voices[voiceKey(c.name)] = { uri: sel.value, pitch: parseFloat(pit.value) }; saveStore(); };
-    sel.addEventListener('change', store); pit.addEventListener('change', store);
+    const store = () => { P.voices[voiceKey(c.name)] = { uri: sel.value, pitch: parseFloat(pit.value), rate: parseFloat(vr.value) }; saveStore(); };
+    sel.addEventListener('change', store); pit.addEventListener('change', store); vr.addEventListener('change', store);
   });
+  renderVoicesTip();
   $('#voices').querySelectorAll('[data-test]').forEach(b => b.addEventListener('click', () => {
     const c = others[+b.dataset.test];
     const sample = play.items.find(it => it.type === 'reply' && it.speaker === c.name);
@@ -1420,6 +1442,21 @@ function renderVoices() {
     speak(sample ? sample.spoken.slice(0, 160) : c.name, voiceCfg(c.name), runToken);
   }));
   if (!VOICES.length) $('#voices').innerHTML = '<tbody><tr><td class="muted">Les voix du navigateur se chargent…</td></tr></tbody>';
+}
+// Phones: how to get more French voices and a louder sound, which the page itself cannot change.
+function renderVoicesTip() {
+  const tip = $('#voices-tip');
+  if (!tip) return;
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const n = VOICES.filter(v => /^fr/i.test(v.lang)).length;
+  const more = ios
+    ? 'Plus de voix : Réglages › Accessibilité › Contenu énoncé › Voix › Français, téléchargez Thomas, Amélie, Audrey, Aurélie, Jacques… (versions « améliorées » de préférence), puis rechargez la page.'
+    : 'Plus de voix : Paramètres › Synthèse vocale › moteur Google › Installer les données vocales › Français (et Français du Canada, de Belgique…), puis rechargez la page. Chrome ne propose qu’une voix par pays : la hauteur et le débit distinguent les personnages.';
+  const loud = ios
+    ? 'Son faible : iOS 17 minimum pour que les voix sortent sur le haut-parleur, et montez le volume pendant qu’une voix parle.'
+    : 'Son faible : montez le volume « Multimédia » pendant qu’une voix parle (pas pendant que vous parlez).';
+  tip.hidden = !MOBILE;
+  tip.textContent = `${n} voix française${n > 1 ? 's' : ''} sur cet appareil. ${more} ${loud}`;
 }
 
 function bindSettings() {
@@ -1432,9 +1469,9 @@ function bindSettings() {
   sil.addEventListener('input', () => { s.silence = +sil.value; show(); saveStore(); });
   fillMics();
   $('#mic').addEventListener('change', (e) => { s.micId = e.target.value; trackInputSupported = null; saveStore(); });
-  [['opt-autoend', 'autoEnd'], ['opt-showmine', 'showMine'], ['opt-autohint', 'autoHint'], ['opt-stage', 'readStage'], ['opt-announce', 'announce'], ['opt-italian', 'italian'], ['opt-record', 'record'], ['opt-nomic', 'noMic'], ['opt-local', 'localSR'], ['opt-sounds', 'sounds']].forEach(([id, k]) => {
+  [['opt-autoend', 'autoEnd'], ['opt-showmine', 'showMine'], ['opt-autohint', 'autoHint'], ['opt-stage', 'readStage'], ['opt-announce', 'announce'], ['opt-italian', 'italian'], ['opt-record', 'record'], ['opt-nomic', 'noMic'], ['opt-local', 'localSR'], ['opt-sounds', 'sounds'], ['opt-speaker', 'speaker']].forEach(([id, k]) => {
     const el = $('#' + id); el.checked = !!s[k];
-    el.addEventListener('change', () => { s[k] = el.checked; saveStore(); });
+    el.addEventListener('change', () => { s[k] = el.checked; saveStore(); if (k === 'speaker' && !el.checked) resetAudioRoute(); });
   });
   document.querySelectorAll('[data-cue]').forEach(b => b.addEventListener('click', () => { stopSounds(); if ('speechSynthesis' in window) speechSynthesis.cancel(); playFullCue(b.dataset.cue, runToken); }));
 }
@@ -1702,6 +1739,7 @@ function myTurn(it, token) {
       micBlocked = true;
       setStatus('', `Micro indisponible (${err}). Autorisez le micro dans le navigateur, puis appuyez sur Espace.`);
     };
+    setAudioRoute('play-and-record');
     if (sessionListener && sessionListener.active) { listener = sessionListener; listener.reset(onText, onFatal); }
     else { listener = new Listener(onText, onFatal); listener.start(); }
     rec = startRecording();
@@ -1958,6 +1996,7 @@ window.addEventListener('beforeunload', () => {
   if (!SR) warn.push("Ce navigateur ne sait pas reconnaître la voix : utilisez Microsoft Edge ou Google Chrome pour que votre texte soit évalué.");
   if (!('speechSynthesis' in window)) warn.push("Ce navigateur ne sait pas lire à voix haute.");
   if (location.protocol === 'file:' && SR) warn.push("Page ouverte comme fichier : le navigateur peut redemander l'accès au micro à chaque réplique. Lancez plutôt « lancer.cmd » (adresse http://localhost:8642).");
+  $('#opt-speaker-box').hidden = !MOBILE;
   if (warn.length) { $('#env-warn').hidden = false; $('#env-warn').innerHTML = warn.map(esc).join('<br>'); }
   bindSettings();
   $('#raw').value = P.raw || SAMPLE;
